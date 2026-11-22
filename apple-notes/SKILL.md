@@ -2,7 +2,7 @@
 name: apple-notes
 description: "Use when managing Apple Notes. Format and verify notes."
 version: 1.0.0
-author: Alexandre, Hermes Agent
+author: Alexandre
 license: MIT
 platforms: [macos]
 metadata:
