@@ -1,7 +1,7 @@
 ---
 name: apple-notes
 description: "Use when managing Apple Notes. Format and verify notes."
-version: 1.2.0
+version: 1.3.0
 author: Alexandre
 license: MIT
 platforms: [macos]
@@ -44,6 +44,8 @@ A ferramenta não pedir aprovação não é autorização. Editar, mover ou apag
 
 Ela não cria, não renomeia e não apaga pastas, não mexe em anexos e só reconhece a pasta dos apagados pelo nome `Recently Deleted`, o que o Notes usa no iCloud. Se a tarefa pedir uma dessas operações, diga ao usuário que a ferramenta não a faz; um AppleScript para isso passa pela aprovação dele a cada comando, e isso é o esperado, não uma falha a contornar. Esse AppleScript vai num arquivo temporário gravado pela ferramenta de arquivos, com `on run argv`, e recebe nomes e caminhos como argumentos de `osascript <arquivo>`: nunca script inline (`osascript -e`), heredoc ou nome fornecido pelo usuário colado no código.
 
+Nos comandos que as mensagens da ferramenta sugerem (`notes show …`, `notes list …`, `notes move …`), `notes` é `<skill_dir>/scripts/notes`: rode-os com o caminho inteiro.
+
 Códigos de saída: 0, feito; 1, o Notes recusou ou uma conferência falhou; 2, uso errado ou HTML fora do formato; 3, a ferramenta não pôde ser compilada.
 
 ## Criar uma nota
@@ -61,7 +63,7 @@ Códigos de saída: 0, feito; 1, o Notes recusou ou uma conferência falhou; 2, 
 ```
 
    - Passe o caminho absoluto do HTML, a conta e cada nível de pasta como argumentos separados, com o escape adequado ao shell; nunca concatene entrada arbitrária sem proteção.
-   - A ferramenta recusa, sem criar nada: o HTML com quebra de linha, que não começa por `<div><h1># `, com o título vazio, sem o fecho `</h1></div>` ou com a marca `# ` repetida; a conta cujo nome não é exatamente o de `notes tree`, maiúsculas inclusive; e a pasta que não existe ou que tem homônima no mesmo nível. Corrija a causa; não contorne.
+   - A ferramenta recusa, sem criar nada: o HTML com quebra de linha, que não começa por `<div><h1># `, com o título vazio, com tag dentro do título (ele é só texto), sem o fecho `</h1></div>` ou com a marca `# ` repetida; a conta cujo nome não é exatamente o de `notes tree`, maiúsculas inclusive; e a pasta que não existe ou que tem homônima no mesmo nível. Corrija a causa; não contorne.
 
 8. Confira a saída. O comando relê a nota pelo ID e mostra `id`, `pasta` (o caminho inteiro), `título` e `corpo`; a linha `pasta confere: sim` diz que o ID da pasta onde a nota ficou é o da pasta pedida (nomes podem se repetir). Confirme também o título, o conteúdo e a formatação, sem exigir HTML idêntico: o Notes o reescreve. Se houver divergência nesses dados, informe e pare. Mensagem com `a nota FOI criada` significa que a nota existe e a conferência falhou: não crie de novo; releia com `<skill_dir>/scripts/notes show '<id>'`. Mensagem com `Não sei dizer se ela foi criada` pede a conferência que ela mesma indica (`notes list` na pasta) antes de qualquer nova tentativa. Não afirme sincronização com outros dispositivos sem verificá-la, mas não mencione a falta de verificação salvo se for relevante ou o usuário perguntar.
 9. Após verificar a nota, limpe somente os arquivos temporários comprovadamente criados nesta tarefa, pelo caminho exato e dentro do diretório temporário permitido, se houver autorização aplicável. Nunca use curingas, remoção recursiva ou apague arquivos preexistentes. Se não houver autorização, pergunte antes de excluir. Se a criação, edição ou verificação falhar, preserve os arquivos para diagnóstico, informe e pare; se a limpeza falhar ou for bloqueada, pare e informe os caminhos restantes.
@@ -79,6 +81,7 @@ Códigos de saída: 0, feito; 1, o Notes recusou ou uma conferência falhou; 2, 
 - `<skill_dir>/scripts/notes show '<id>'`: reler uma nota.
 - `memo notes -f "Pasta" -nc`: títulos de uma pasta, numerados; sem `-f`, de todas. O `-nc` busca os dados atuais em vez dos guardados pelo `memo`.
 - `memo notes -f "Pasta" -v N`: conteúdo da nota de número N dessa lista.
+- Pesquisar por título: `memo notes -nc | grep -i 'termo'` (ou `notes list` numa pasta, com o mesmo `grep`). Não há busca por conteúdo sem abrir as notas: leia com `notes show` as que o título indicar.
 - `memo notes -s`, `-a`, `-e`, `-m`, `-d` e `-ex` são interativos (o `-s` abre uma busca e não aceita o texto como argumento; o `-ex` exporta e pede destino e autorização antes de gravar). Confirme os detalhes com `memo notes --help` antes de usá-los. Não use `memo` para criar, editar, mover ou apagar: ele não confere o resultado.
 
 ## Editar, mover e apagar uma nota
@@ -92,10 +95,10 @@ Cada `edit`, `move` e `delete` roda num comando só, sem outras etapas na mesma 
    - Leia a nota com `<skill_dir>/scripts/notes show '<id>'`. A edição troca o corpo inteiro, não um trecho: monte o HTML completo da nota nova e preserve tudo o que não foi pedido para mudar. Parta sempre do HTML que `notes show` entrega, nunca do texto de `memo` nem de outra versão em texto simples: elas não trazem links, código nem listas, e a nota os perderia.
    - Siga o formato do passo 5 de "Criar uma nota" e grave o HTML como no passo 6. Mantenha a marca `# ` do título, ou acrescente-a se faltar, sem duplicá-la; mantenha a linha `Criado em` com a data que ela já tem.
    - Rode `<skill_dir>/scripts/notes edit '<id>' '<título atual>' '/caminho/temporario/corpo.html'`, sem outras etapas na mesma linha.
-   - A ferramenta recusa, sem mudar nada: título que não é o da nota desse id, nota protegida por senha, nota com anexo (a troca do corpo o apagaria), nota já apagada e HTML fora do formato de "Criar uma nota" (toda edição leva a marca `# `). Informe a limitação; não contorne.
+   - A ferramenta recusa, sem mudar nada: título que não é o da nota desse id, nota protegida por senha, nota com anexo (a troca do corpo o apagaria), nota já apagada, nota cujo corpo mudou entre a leitura e a troca, e HTML fora do formato de "Criar uma nota" (toda edição leva a marca `# `). Informe a limitação; não contorne.
    - Confira a saída: `corpo anterior` é o conteúdo que a nota tinha, e o Notes não guarda outra cópia; depois vêm a nota relida e `pasta confere: sim`. Se a nota nova ficou errada, pare e diga o que divergiu. Corrigir é outra edição: releia a nota com `notes show` e parta do `corpo anterior`, dentro do mesmo pedido do usuário; fora dele, pergunte.
-3. Para mover, rode `<skill_dir>/scripts/notes move '<id>' 'Conta' 'Pai' 'Sub'`. Se o usuário indicou a pasta, use-a exatamente; não reclassifique. A saída mostra `pasta anterior`, `pasta` (os dois caminhos inteiros) e `pasta confere: sim`; ela não mostra o conteúdo, que o `move` não toca. Se a ferramenta disser que não acha mais a nota depois de mover, não mova de novo: procure-a com `notes list` na pasta de destino.
-4. Para apagar, rode `<skill_dir>/scripts/notes delete '<id>' '<título atual>'`. A nota vai para `Recently Deleted`; a saída termina em `nota apagada: sim` e na linha `para recuperar`, com o comando `notes move` completo que a devolve à pasta de onde saiu enquanto o Notes a guardar. A ferramenta recusa apagar uma nota protegida por senha e uma nota que já está em `Recently Deleted`, porque isso a destruiria de vez; para isso, o usuário usa o aplicativo.
+3. Para mover, rode `<skill_dir>/scripts/notes move '<id>' 'Conta' 'Pai' 'Sub'`. Se o usuário indicou a pasta, use-a exatamente; não reclassifique. A saída mostra `título`, `pasta anterior`, `pasta` (os dois caminhos inteiros) e `pasta confere: sim`; ela não mostra o conteúdo, que o `move` não toca. Confira também a linha `título`: o `move` não pede o título, e é ela que mostra se o id era o da nota pretendida; se for outra nota, mova-a de volta para a `pasta anterior` e informe. A ferramenta recusa mover nota protegida por senha. Se ela disser que não conseguiu conferir onde a nota ficou, não mova de novo: procure-a com o `notes list` que a mensagem traz.
+4. Para apagar, rode `<skill_dir>/scripts/notes delete '<id>' '<título atual>'`. A nota vai para `Recently Deleted`; a saída termina em `nota apagada: sim` e na linha `para recuperar`, com o comando `notes move` completo que a devolve à pasta de onde saiu enquanto o Notes a guardar. A ferramenta recusa apagar, sem mudar nada: nota protegida por senha; nota que já está em `Recently Deleted`, porque isso a destruiria de vez; nota de uma conta que não tem a pasta `Recently Deleted`, onde não se sabe se haveria volta; e nota cuja pasta tem homônima no mesmo nível, porque o comando de recuperação não saberia apontá-la. Nesses casos, o usuário usa o aplicativo.
 5. Limpe os arquivos temporários como no passo 9 de "Criar uma nota".
 
 Para reorganização em lote, combine escopo e permissões; exporte um backup para o destino aprovado e verifique sua completude antes de alterar notas. Teste uma amostra antes de ampliar e relate itens ambíguos.
@@ -114,4 +117,10 @@ Para reorganização em lote, combine escopo e permissões; exporte um backup pa
 
 ## Verification
 
-Depois de criar, editar, mover ou apagar, confira a saída do comando: a nota relida, `pasta confere: sim` ou `nota apagada: sim`. Confirme conteúdo, título e pasta; em dúvida, releia com `<skill_dir>/scripts/notes show '<id>'`. Relate qualquer item não verificado; não confunda confirmação no Mac com sincronização no iCloud.
+Confira a saída de cada comando, conforme a operação:
+
+- criar e editar: a nota relida (título, pasta e conteúdo) e `pasta confere: sim`;
+- mover: `título`, `pasta` e `pasta confere: sim`;
+- apagar: `título` e `nota apagada: sim`.
+
+Em dúvida, releia com `<skill_dir>/scripts/notes show '<id>'`. Relate qualquer item não verificado; não confunda confirmação no Mac com sincronização no iCloud.

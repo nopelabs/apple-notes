@@ -93,14 +93,16 @@ on folderIDAt(accountName, folderNames)
     tell application "Notes" to return (id of theFolder) as text
 end folderIDAt
 
--- Where a folder is: the account and each folder down to it, one name per line.
+-- Where a folder is: the account and each folder down to it. The names are
+-- joined by the unit separator (character 31), which no name can hold by
+-- accident; a line break could sit inside a name and split it in two.
 on folderTrail(theFolder)
     tell application "Notes"
         set trailText to ""
         set current to theFolder
         repeat 50 times
             if (class of current) is account then return (name of current as text) & trailText
-            set trailText to linefeed & (name of current as text) & trailText
+            set trailText to (character id 31) & (name of current as text) & trailText
             set current to container of current
         end repeat
         error "não consegui subir da pasta até a conta"
@@ -159,12 +161,15 @@ on confirmUnchanged(theNote, expectedName, expectedFolderID)
     end tell
 end confirmUnchanged
 
-on editNote(noteID, expectedName, expectedFolderID, theContent)
+on editNote(noteID, expectedName, expectedFolderID, expectedBody, theContent)
     tell application "Notes"
         set theNote to note id noteID
         my confirmUnchanged(theNote, expectedName, expectedFolderID)
         if (password protected of theNote) then error "a nota passou a ser protegida por senha" number 9001
         if (count of attachments of theNote) is not 0 then error "a nota passou a ter anexo" number 9001
+        considering case
+            if (body of theNote as text) is not expectedBody then error "o corpo da nota mudou depois da leitura" number 9001
+        end considering
         set body of theNote to theContent
     end tell
 end editNote
@@ -173,6 +178,7 @@ on moveNote(noteID, expectedName, expectedFolderID, destinationID)
     tell application "Notes"
         set theNote to note id noteID
         my confirmUnchanged(theNote, expectedName, expectedFolderID)
+        if (password protected of theNote) then error "a nota passou a ser protegida por senha" number 9001
         move theNote to folder id destinationID
     end tell
 end moveNote
@@ -331,7 +337,9 @@ Uso:
 Age numa nota por vez. O <título atual> é a conferência de edit e delete: se
 não for o título da nota desse id, nada muda. O HTML de create e de edit fica
 em uma linha e começa por <div><h1># Título</h1></div>. Não cria, não renomeia
-e não apaga pastas.
+e não apaga pastas. Não edita, não move e não apaga nota protegida por senha.
+Nos comandos que as mensagens sugerem, "notes" é este programa: rode-o pelo
+mesmo caminho que usou agora.
 """
 
 /// How the body of a note opens: the title, marked `# ` (not reviewed yet).
@@ -360,7 +368,7 @@ struct Place {
 }
 
 func place(folderID: String, trail: String) throws -> Place {
-    let names = trail.components(separatedBy: "\n")
+    let names = trail.components(separatedBy: "\u{1F}")
     guard !folderID.isEmpty, names.count >= 2, !names.contains("") else {
         throw unexpected("pasta da nota sem id ou sem caminho")
     }
@@ -464,6 +472,23 @@ func runShow(_ noteID: String) {
     }
 }
 
+/// Text with its numeric entities (&#35; &#x23;) and &nbsp; read as Notes
+/// reads them, so a mark or a space written as an entity is still seen.
+func decodedEntities(_ text: String) -> String {
+    var result = text.replacingOccurrences(of: "&nbsp;", with: " ")
+    let pattern = try! NSRegularExpression(pattern: "&#([xX][0-9a-fA-F]+|[0-9]+);")
+    let whole = NSRange(result.startIndex..., in: result)
+    for match in pattern.matches(in: result, range: whole).reversed() {
+        guard let range = Range(match.range, in: result), let digits = Range(match.range(at: 1), in: result) else { continue }
+        let code = result[digits]
+        let value = code.first == "x" || code.first == "X" ? UInt32(code.dropFirst(), radix: 16) : UInt32(code)
+        guard let value, let scalar = Unicode.Scalar(value) else { continue }
+        // A no-break space counts as a space, as it does in &nbsp;.
+        result.replaceSubrange(range, with: value == 160 ? " " : String(Character(scalar)))
+    }
+    return result
+}
+
 /// The body a note must have: one line of HTML whose first element is the
 /// title, marked `# ` and not empty. Refusing here costs nothing; a note
 /// written in the wrong shape has to be fixed by hand.
@@ -483,13 +508,19 @@ func loadBody(_ path: String) -> String {
     guard let closing = afterMark.range(of: titleClosing) else {
         fail("o título precisa fechar com \(titleClosing), logo depois do texto dele", code: 2)
     }
-    // The title as Notes will show it: no tags, no spaces at the ends.
-    let title = String(afterMark[..<closing.lowerBound])
-        .replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
-        .replacingOccurrences(of: "&nbsp;", with: " ")
-        .trimmingCharacters(in: .whitespacesAndNewlines)
+    // The title is plain text. A tag inside it (a <br>, a second <div>) makes
+    // Notes cut the title short, and the check below would read another one.
+    let rawTitle = String(afterMark[..<closing.lowerBound])
+    if rawTitle.contains("<") {
+        fail("o título é só texto: tire as tags de dentro de <h1>…</h1>", code: 2)
+    }
+    // The title as Notes will show it: entities read, no spaces at the ends.
+    let title = decodedEntities(rawTitle).trimmingCharacters(in: .whitespacesAndNewlines)
     if title.isEmpty { fail("o título está vazio: depois de \"# \" vem o nome da nota", code: 2) }
-    if title.hasPrefix("#") { fail("o título tem a marca \"# \" repetida; ela aparece uma vez só", code: 2) }
+    // "# " again is a second mark; "#include" is a title that starts with #.
+    if title == "#" || title.hasPrefix("# ") {
+        fail("o título tem a marca \"# \" repetida; ela aparece uma vez só", code: 2)
+    }
     return body
 }
 
@@ -569,9 +600,12 @@ func runEdit(_ noteID: String, title: String, htmlPath: String) {
     }
     print("corpo anterior:")
     print(earlierBody)
+    // Out of the buffer now: a process killed during the change would take
+    // the only copy of the earlier body with it.
+    fflush(stdout)
 
     do {
-        _ = try call("editNote", [text(noteID), text(before.title), text(before.place.folderID), text(body)])
+        _ = try call("editNote", [text(noteID), text(before.title), text(before.place.folderID), text(earlierBody), text(body)])
     } catch {
         failChange(error, unchanged: "nota NÃO alterada", doing: "trocar o corpo da nota", check: "notes show \(shellQuoted(noteID))")
     }
@@ -602,6 +636,12 @@ func runMove(_ noteID: String, account: String, folders: [String]) {
         fail("nota NÃO movida: \(explain(error))")
     }
 
+    // A locked note is the user's to move, in the app: nobody could read it
+    // to judge where it belongs.
+    if before.locked {
+        fail("nota NÃO movida: ela é protegida por senha")
+    }
+
     // Moving a note to the folder it is in has nothing to do, and the output
     // below still shows where it is.
     if before.place.folderID != destinationID {
@@ -616,7 +656,8 @@ func runMove(_ noteID: String, account: String, folders: [String]) {
     do {
         after = try readFacts(noteID)
     } catch {
-        fail("o Notes aceitou mover, mas não acho mais a nota por esse id (\(explain(error))). Não mova de novo; procure \"\(before.title)\" na pasta de destino.")
+        let whereToLook = ([account] + folders).map(shellQuoted).joined(separator: " ")
+        fail("o Notes aceitou mover, mas não consegui conferir onde a nota ficou (\(explain(error))); o id dela pode ter mudado. Não mova de novo; procure \"\(before.title)\" com: notes list \(whereToLook)")
     }
     print("id: \(noteID)")
     print("título: \(after.title)")
@@ -638,6 +679,21 @@ func runDelete(_ noteID: String, title: String) {
         fail("nota NÃO apagada: ela é protegida por senha")
     }
 
+    // Deleting is safe only where it can be undone: the account keeps deleted
+    // notes in a folder this tool knows, and the folder the note leaves can be
+    // named again without doubt, or the recovery command printed below fails.
+    do {
+        _ = try identifier(try call("folderIDAt", [text(before.place.account), folderPath([trashFolderName])]))
+    } catch {
+        fail("nota NÃO apagada: a conta \(before.place.account) não tem a pasta \(trashFolderName), e sem ela não sei se a nota poderia ser recuperada. Apague pelo aplicativo.")
+    }
+    do {
+        let originID = try identifier(try call("folderIDAt", [text(before.place.account), folderPath(before.place.folders)]))
+        if originID != before.place.folderID { throw unexpected("o caminho leva a outra pasta") }
+    } catch {
+        fail("nota NÃO apagada: a pasta \(before.place.shown) tem outra de mesmo nome, e eu não saberia devolver a nota a ela (\(explain(error))). Apague pelo aplicativo.")
+    }
+
     do {
         _ = try call("deleteNote", [text(noteID), text(before.title), text(before.place.folderID)])
     } catch {
@@ -651,15 +707,15 @@ func runDelete(_ noteID: String, title: String) {
         let after = try readFacts(noteID)
         print("pasta: \(after.place.shown)")
         if after.place.folderID == before.place.folderID {
-            fail("o Notes aceitou apagar, mas a nota continua na mesma pasta.")
+            fail("o Notes aceitou apagar, mas a nota continua na mesma pasta. Não apague de novo; confira com: notes show \(shellQuoted(noteID))")
         }
         if !after.place.isTrash {
-            fail("o Notes aceitou apagar, mas a nota foi para \(after.place.shown), e não para \(trashFolderName).")
+            fail("o Notes aceitou apagar, mas a nota foi para \(after.place.shown), e não para \(trashFolderName). Não apague de novo; confira com: notes show \(shellQuoted(noteID))")
         }
     } catch let error as NotesError where error.number == -1728 {
         fail("a nota FOI apagada e o Notes não a acha mais por esse id: não sei dizer se dá para recuperá-la.")
     } catch {
-        fail("o Notes aceitou apagar, mas não consegui conferir (\(explain(error))).")
+        fail("o Notes aceitou apagar, mas não consegui conferir (\(explain(error))). Não apague de novo; confira com: notes show \(shellQuoted(noteID))")
     }
     print("nota apagada: sim")
     print("para recuperar, enquanto o Notes a guardar em \(trashFolderName): notes move \(shellQuoted(noteID)) \(before.place.asArguments)")
