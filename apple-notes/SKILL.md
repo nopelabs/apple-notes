@@ -1,7 +1,7 @@
 ---
 name: apple-notes
 description: "Use when managing Apple Notes. Format and verify notes."
-version: 1.0.0
+version: 1.2.0
 author: Alexandre
 license: MIT
 platforms: [macos]
@@ -9,76 +9,62 @@ metadata:
   hermes:
     tags: [Apple, Notes, macOS]
 prerequisites:
-  commands: [memo, osascript]
+  commands: [memo, swiftc]
 ---
 
 # Apple Notes
 
-Use AppleScript para criar notas formatadas e consultar pastas; use `memo` para listar e pesquisar notas. A sincronização entre aparelhos depende da configuração do iCloud do usuário.
+Use a ferramenta `notes` desta skill para ver a árvore de pastas e para criar, reler, editar, mover e apagar notas; use `memo` para listar de uma vez os títulos de várias pastas. A sincronização entre aparelhos depende da configuração do iCloud do usuário.
 
 ## When to Use
 
-- Criar, consultar, pesquisar ou editar notas no Apple Notes.
+- Criar, consultar, pesquisar, editar, mover ou apagar notas no Apple Notes.
 - Organizar notas e pastas no Apple Notes.
 - Não use para gerenciar vaults do Obsidian.
 
 ## Pré-requisitos
 
-macOS, aplicativo Notas e permissão de Automação para o processo que executa `osascript`. Para instalar o CLI: `brew tap antoniorodr/memo` e `brew install antoniorodr/memo/memo`. Instalação e concessão de permissões exigem autorização do usuário.
+macOS, aplicativo Notas e permissão de Automação para o processo que executa o Hermes. Para instalar o CLI: `brew tap antoniorodr/memo` e `brew install antoniorodr/memo/memo`. A ferramenta `notes` é um programa em Swift que vem com a skill e se compila sozinho no primeiro uso; isso pede o `swiftc`, das Command Line Tools da Apple (`xcode-select --install`). Instalação e concessão de permissões exigem autorização do usuário.
+
+## A ferramenta notes
+
+`<skill_dir>/scripts/notes` é a entrada única para agir no Notes. Substitua `<skill_dir>` pelo caminho absoluto do diretório desta skill.
+
+- `notes tree`: contas, pastas e a quantidade de notas de cada pasta, sem títulos nem conteúdo.
+- `notes list <conta> <pasta> [subpasta ...]`: o id e o título de cada nota de uma pasta, sem o conteúdo.
+- `notes create <arquivo.html> <conta> <pasta> [subpasta ...]`: cria a nota e a lê de volta.
+- `notes show <id da nota>`: pasta, título e corpo de uma nota. A pasta sai com o caminho inteiro (`conta > pasta > subpasta`), em todos os comandos.
+- `notes edit <id da nota> <título atual> <arquivo.html>`: troca o corpo inteiro da nota e a lê de volta.
+- `notes move <id da nota> <conta> <pasta> [subpasta ...]`: move a nota e confere onde ela ficou.
+- `notes delete <id da nota> <título atual>`: apaga a nota; o Notes a guarda por um tempo na pasta `Recently Deleted`, e a saída traz o comando que a devolve.
+
+Ela age numa nota por vez e não alcança outro aplicativo. Use-a em vez de `osascript`: um `osascript` que executa um arquivo pode agir em qualquer aplicativo, e por isso o Hermes pede a aprovação do usuário a cada comando; a ferramenta tem um alcance fixo e conhecido.
+
+A ferramenta não pedir aprovação não é autorização. Editar, mover ou apagar uma nota que já existe continua dependendo do pedido do usuário ou da autorização que o ambiente der (seção "Editar, mover e apagar uma nota").
+
+Ela não cria, não renomeia e não apaga pastas, não mexe em anexos e só reconhece a pasta dos apagados pelo nome `Recently Deleted`, o que o Notes usa no iCloud. Se a tarefa pedir uma dessas operações, diga ao usuário que a ferramenta não a faz; um AppleScript para isso passa pela aprovação dele a cada comando, e isso é o esperado, não uma falha a contornar. Esse AppleScript vai num arquivo temporário gravado pela ferramenta de arquivos, com `on run argv`, e recebe nomes e caminhos como argumentos de `osascript <arquivo>`: nunca script inline (`osascript -e`), heredoc ou nome fornecido pelo usuário colado no código.
+
+Códigos de saída: 0, feito; 1, o Notes recusou ou uma conferência falhou; 2, uso errado ou HTML fora do formato; 3, a ferramenta não pôde ser compilada.
 
 ## Criar uma nota
 
 1. Analise o conteúdo e crie um título específico, natural e fácil de encontrar; não use um título genérico se o tema permitir algo melhor. Preserve comandos, código e prompts literalmente; não invente informações. Ao salvar uma captura, transcreva seu texto literalmente, sem tradução nem resumo, e identifique o autor apenas se visível.
-2. Descubra as contas e pastas existentes por AppleScript. Para uma árvore de contas, pastas e contagens, execute `osascript <skill_dir>/scripts/list-tree.applescript`, substituindo `<skill_dir>` pelo diretório desta skill. O script não lista títulos nem conteúdo de notas. A listagem pode pedir permissão de Automação.
+2. Descubra as contas e pastas existentes com `<skill_dir>/scripts/notes tree`. A saída não lista títulos nem conteúdo de notas. A listagem pode pedir permissão de Automação.
 3. Se o usuário informou uma pasta, use essa pasta exata; se não existir ou for ambígua, pergunte. Se não informou, escolha automaticamente a conta e a pasta existente que melhor combinem com o tema: use a árvore e, se necessário e permitido, títulos das notas vizinhas. Prefira a organização já existente; não escolha uma pasta só por estar vazia. Se não houver opção claramente adequada ou a conta for ambígua, pergunte. Nota de teste sem pasta indicada vai para a pasta padrão `Notes` da conta principal, não para uma pasta temática, para não misturar teste com a organização do usuário; ao final, ofereça apagá-la. Ao final, informe a pasta escolhida.
 4. O pedido de criar uma nota autoriza essa criação; siga as demais regras de autorização do ambiente. Não crie pastas nem mova, edite ou exclua outras notas sem autorização aplicável.
 5. Formate toda nota em HTML, não como texto simples nem Markdown. A primeira linha deve ser `<div><h1># Título específico</h1></div>`: o prefixo `# ` marca a nota como não revisada. Não forneça a propriedade `name` junto com o corpo; o Notes usa a primeira linha como título. Nunca remova marcas existentes de revisão. Organize o conteúdo com uma introdução curta, `<h2>` para seções, `<h3>` para subseções, um `<div>` por parágrafo, `<ul>/<ol>` e `<li>` para listas, `<b>` para destaques, `<a href="…">` para links e `<tt>` para código. Insira `<div><br></div>` entre seções. Preserve comandos literalmente, escape `&`, `<` e `>` no texto; em atributos HTML como `href`, escape também aspas e aceite apenas links seguros, como `http` e `https`; use `&nbsp;` para a indentação. Inclua ao final `Criado em AAAA-MM-DD via Hermes`, usando a data local verificada. Escreva o HTML em uma linha.
-6. Crie arquivos temporários com nomes únicos no diretório temporário permitido pelo ambiente, sem sobrescrever arquivos existentes. Registre os caminhos exatos dos arquivos criados nesta tarefa e proteja seu conteúdo conforme as permissões do ambiente, pois podem conter dados privados. Grave o HTML em UTF-8 e leia-o no AppleScript com `as «class utf8»`. Não execute um script se a gravação falhou. Exemplo de script fixo, que recebe os valores como argumentos:
+6. Grave o HTML em UTF-8 num arquivo temporário de nome único, no diretório temporário permitido pelo ambiente, sem sobrescrever arquivos existentes. Use a ferramenta de arquivos, não um heredoc. Registre o caminho exato do arquivo criado nesta tarefa e proteja seu conteúdo conforme as permissões do ambiente, pois pode conter dados privados. Não siga adiante se a gravação falhou.
+7. Crie a nota com um comando só, sem outras etapas na mesma linha:
 
-```applescript
-on run argv
-  if (count of argv) < 3 then error "Informe o HTML, a conta e pelo menos uma pasta"
-  set htmlPath to item 1 of argv
-  set accountName to item 2 of argv
-  set theContent to read (POSIX file htmlPath) as «class utf8»
-  tell application "Notes"
-    set theFolder to account accountName
-    repeat with folderName in (items 3 thru -1 of argv)
-      set matchCount to 0
-      repeat with candidate in (folders of theFolder)
-        set candidateParent to container of candidate
-        considering case
-          if (id of candidateParent is id of theFolder) and (name of candidate is (contents of folderName)) then
-            set selectedFolder to candidate
-            set matchCount to matchCount + 1
-          end if
-        end considering
-      end repeat
-      if matchCount is not 1 then error "Pasta não encontrada ou ambígua"
-      set theFolder to selectedFolder
-    end repeat
-    set expectedFolderID to id of theFolder
-    set theNote to make new note at theFolder with properties {body:theContent}
-    return (id of theNote) & linefeed & expectedFolderID & linefeed & (name of theNote) & linefeed & (body of theNote)
-  end tell
-end run
+```bash
+<skill_dir>/scripts/notes create '/caminho/temporario/corpo.html' 'Conta' 'Pai' 'Sub'
 ```
 
-Para subpastas, passe os caminhos absolutos do script e do HTML, a conta e cada nível de pasta como argumentos, por exemplo `osascript '/caminho/temporario/criar.applescript' '/caminho/temporario/corpo.html' 'Conta' 'Pai' 'Sub'`. Não insira nomes ou caminhos fornecidos pelo usuário no código AppleScript: use o script fixo com `on run argv`. Passe o conteúdo da nota em arquivo HTML, não como código. Ao construir o comando de terminal, passe cada argumento com escape adequado ao shell; nunca concatene entrada arbitrária sem proteção.
+   - Passe o caminho absoluto do HTML, a conta e cada nível de pasta como argumentos separados, com o escape adequado ao shell; nunca concatene entrada arbitrária sem proteção.
+   - A ferramenta recusa, sem criar nada: o HTML com quebra de linha, que não começa por `<div><h1># `, com o título vazio, sem o fecho `</h1></div>` ou com a marca `# ` repetida; a conta cujo nome não é exatamente o de `notes tree`, maiúsculas inclusive; e a pasta que não existe ou que tem homônima no mesmo nível. Corrija a causa; não contorne.
 
-7. Releia a nota pelo ID, atribua seu contêiner a uma variável e compare o ID dele com `expectedFolderID`; nomes podem se repetir. Confirme também o título, o conteúdo e a formatação, sem exigir HTML idêntico: o Notes o reescreve. Se houver divergência nesses dados, informe e pare. Não afirme sincronização com outros dispositivos sem verificá-la, mas não mencione a falta de verificação salvo se for relevante ou o usuário perguntar.
-
-```applescript
-tell application "Notes"
-  set n to note id "ID-DA-NOTA"
-  set f to container of n
-  return id of f
-end tell
-```
-
-Execute esse AppleScript por arquivo separado e compare o retorno com `expectedFolderID`; não encadeie `id of container of note id ...`, pois o Notes pode retornar erro -1728.
-
-8. Após verificar a nota, limpe somente os arquivos temporários comprovadamente criados nesta tarefa, pelo caminho exato e dentro do diretório temporário permitido, se houver autorização aplicável. Nunca use curingas, remoção recursiva ou apague arquivos preexistentes. Se não houver autorização, pergunte antes de excluir. Se a criação, edição ou verificação falhar, preserve os arquivos para diagnóstico, informe e pare; se a limpeza falhar ou for bloqueada, pare e informe os caminhos restantes.
+8. Confira a saída. O comando relê a nota pelo ID e mostra `id`, `pasta` (o caminho inteiro), `título` e `corpo`; a linha `pasta confere: sim` diz que o ID da pasta onde a nota ficou é o da pasta pedida (nomes podem se repetir). Confirme também o título, o conteúdo e a formatação, sem exigir HTML idêntico: o Notes o reescreve. Se houver divergência nesses dados, informe e pare. Mensagem com `a nota FOI criada` significa que a nota existe e a conferência falhou: não crie de novo; releia com `<skill_dir>/scripts/notes show '<id>'`. Mensagem com `Não sei dizer se ela foi criada` pede a conferência que ela mesma indica (`notes list` na pasta) antes de qualquer nova tentativa. Não afirme sincronização com outros dispositivos sem verificá-la, mas não mencione a falta de verificação salvo se for relevante ou o usuário perguntar.
+9. Após verificar a nota, limpe somente os arquivos temporários comprovadamente criados nesta tarefa, pelo caminho exato e dentro do diretório temporário permitido, se houver autorização aplicável. Nunca use curingas, remoção recursiva ou apague arquivos preexistentes. Se não houver autorização, pergunte antes de excluir. Se a criação, edição ou verificação falhar, preserve os arquivos para diagnóstico, informe e pare; se a limpeza falhar ou for bloqueada, pare e informe os caminhos restantes.
 
 ## Conteúdos especiais
 
@@ -87,16 +73,32 @@ Execute esse AppleScript por arquivo separado e compare o retorno com `expectedF
 - Guias, comandos e atalhos que o agente redigir: confirme cada comando na documentação da ferramenta instalada; agrupe por finalidade e explique a notação. Um limite N é teto, não meta. Quando reconstruir passos a partir da configuração atual, diga que não são o histórico exato.
 - Conteúdo de imagem: preserve a transcrição no idioma original; use seções para texto e autoria quando fizer sentido, sem inventar informações.
 
-## Consulta e edição
+## Consulta
 
-- `memo notes`: listar notas.
-- `memo notes -f "Pasta"`: filtrar por pasta.
-- `memo notes -s "consulta"`: pesquisar notas.
-- `memo notes -ex`: exportação interativa; confirme destino e autorização antes de gravar.
-- `memo notes -a`, `-e`, `-m` e `-d` são interativos; confirme os detalhes com `memo notes --help` antes de usá-los. Não use `memo` para criar HTML formatado.
-- Para criar ou editar, grave o HTML e o AppleScript em arquivos temporários separados usando a ferramenta de arquivos; depois execute `osascript <arquivo.applescript>` com os argumentos necessários no terminal. Não coloque o script inline, heredocs ou várias etapas no mesmo comando. Não execute se alguma gravação falhar.
-- Para editar uma nota específica por AppleScript, confirme o alvo, a autorização e preserve seu conteúdo. Se o usuário indicar uma pasta, use-a exatamente e confirme sua existência; não reclassifique. Ao reformatar uma nota existente autorizada, mantenha `# ` ou acrescente-o se ausente, sem duplicá-lo. Não reescreva notas com anexos ou proteção por senha; informe a limitação.
-- Para reorganização em lote, combine escopo e permissões; exporte um backup para o destino aprovado e verifique sua completude antes de alterar notas. Encaminhe tarefas e compromissos aos aplicativos escolhidos pelo usuário, sem presumir contas ou autorizações. Teste uma amostra antes de ampliar e relate itens ambíguos. Exclua somente com autorização explícita e após tratar integralmente o conteúdo.
+- `<skill_dir>/scripts/notes list 'Conta' 'Pai' 'Sub'`: ids e títulos das notas de uma pasta.
+- `<skill_dir>/scripts/notes show '<id>'`: reler uma nota.
+- `memo notes -f "Pasta" -nc`: títulos de uma pasta, numerados; sem `-f`, de todas. O `-nc` busca os dados atuais em vez dos guardados pelo `memo`.
+- `memo notes -f "Pasta" -v N`: conteúdo da nota de número N dessa lista.
+- `memo notes -s`, `-a`, `-e`, `-m`, `-d` e `-ex` são interativos (o `-s` abre uma busca e não aceita o texto como argumento; o `-ex` exporta e pede destino e autorização antes de gravar). Confirme os detalhes com `memo notes --help` antes de usá-los. Não use `memo` para criar, editar, mover ou apagar: ele não confere o resultado.
+
+## Editar, mover e apagar uma nota
+
+Só com autorização aplicável: o pedido do usuário que aponta a nota, ou um critério dele que a cubra. Confirme o alvo antes de agir. Exclua somente com autorização explícita e depois de tratar integralmente o conteúdo.
+
+Cada `edit`, `move` e `delete` roda num comando só, sem outras etapas na mesma linha: uma nota por comando, com a saída conferida antes da próxima.
+
+1. Ache a nota com `<skill_dir>/scripts/notes list 'Conta' 'Pai' 'Sub'` e guarde o id e o título exatos. O título tem de ser o da nota que o usuário pediu: o `<título atual>` de `edit` e `delete` só protege de um id trocado se vier dessa lista conferida com o pedido, e não de um `notes show` feito depois com o id já copiado. Se `notes show` trouxer outra nota, pare. Se dois títulos iguais deixarem o alvo em dúvida, leia cada uma com `notes show`; se a dúvida continuar, pergunte.
+2. Para editar:
+   - Leia a nota com `<skill_dir>/scripts/notes show '<id>'`. A edição troca o corpo inteiro, não um trecho: monte o HTML completo da nota nova e preserve tudo o que não foi pedido para mudar. Parta sempre do HTML que `notes show` entrega, nunca do texto de `memo` nem de outra versão em texto simples: elas não trazem links, código nem listas, e a nota os perderia.
+   - Siga o formato do passo 5 de "Criar uma nota" e grave o HTML como no passo 6. Mantenha a marca `# ` do título, ou acrescente-a se faltar, sem duplicá-la; mantenha a linha `Criado em` com a data que ela já tem.
+   - Rode `<skill_dir>/scripts/notes edit '<id>' '<título atual>' '/caminho/temporario/corpo.html'`, sem outras etapas na mesma linha.
+   - A ferramenta recusa, sem mudar nada: título que não é o da nota desse id, nota protegida por senha, nota com anexo (a troca do corpo o apagaria), nota já apagada e HTML fora do formato de "Criar uma nota" (toda edição leva a marca `# `). Informe a limitação; não contorne.
+   - Confira a saída: `corpo anterior` é o conteúdo que a nota tinha, e o Notes não guarda outra cópia; depois vêm a nota relida e `pasta confere: sim`. Se a nota nova ficou errada, pare e diga o que divergiu. Corrigir é outra edição: releia a nota com `notes show` e parta do `corpo anterior`, dentro do mesmo pedido do usuário; fora dele, pergunte.
+3. Para mover, rode `<skill_dir>/scripts/notes move '<id>' 'Conta' 'Pai' 'Sub'`. Se o usuário indicou a pasta, use-a exatamente; não reclassifique. A saída mostra `pasta anterior`, `pasta` (os dois caminhos inteiros) e `pasta confere: sim`; ela não mostra o conteúdo, que o `move` não toca. Se a ferramenta disser que não acha mais a nota depois de mover, não mova de novo: procure-a com `notes list` na pasta de destino.
+4. Para apagar, rode `<skill_dir>/scripts/notes delete '<id>' '<título atual>'`. A nota vai para `Recently Deleted`; a saída termina em `nota apagada: sim` e na linha `para recuperar`, com o comando `notes move` completo que a devolve à pasta de onde saiu enquanto o Notes a guardar. A ferramenta recusa apagar uma nota protegida por senha e uma nota que já está em `Recently Deleted`, porque isso a destruiria de vez; para isso, o usuário usa o aplicativo.
+5. Limpe os arquivos temporários como no passo 9 de "Criar uma nota".
+
+Para reorganização em lote, combine escopo e permissões; exporte um backup para o destino aprovado e verifique sua completude antes de alterar notas. Teste uma amostra antes de ampliar e relate itens ambíguos.
 
 ## Pitfalls
 
@@ -105,10 +107,11 @@ Execute esse AppleScript por arquivo separado e compare o retorno com `expectedF
 - Nomes de pastas podem se repetir em contas ou hierarquias diferentes: identifique a conta e o caminho completo.
 - Notas converte HTML para sua própria representação; avalie formatação e conteúdo em vez de exigir a preservação literal das tags.
 - A árvore de pastas e contagens também pode ser privada. Não compartilhe a saída sem autorização.
-- Para ler a pasta de uma nota, atribua antes `set f to container of n` e use `(name of f as text)`; uma concatenação direta pode falhar com erro -1700. Se o erro ocorrer após criar a nota, não repita a criação: informe que ela pode existir e verifique antes de qualquer nova tentativa.
-- Não leia diretamente o banco de dados do Notes; acesse o aplicativo por `memo` ou AppleScript.
+- As mensagens de erro dizem o que aconteceu com a nota. `nota NÃO criada`, `NÃO alterada`, `NÃO movida` ou `NÃO apagada`: nada mudou. `a nota FOI ...` ou `Não sei dizer se a mudança foi feita`: não repita o comando; informe que a mudança pode ter sido feita e confira com o comando que a mensagem indica (`notes show` ou `notes list`) antes de qualquer nova tentativa.
+- O corpo que `notes show` entrega é o HTML do Notes, e ele pode não trazer tudo o que a nota tem no aplicativo (por exemplo, o estado de uma lista de marcar). Antes de editar uma nota que o usuário montou à mão, avise que a troca do corpo pode desfazer esse tipo de formatação.
+- Não leia diretamente o banco de dados do Notes; acesse o aplicativo pela ferramenta `notes`, por `memo` ou, no que a ferramenta não faz, por AppleScript.
 - Se uma operação falhar ou for bloqueada, relate a falha e peça orientação; não tente contornar uma restrição.
 
 ## Verification
 
-Depois de criar ou editar, leia a nota específica de volta pelo ID e confirme conteúdo, título e pasta. Relate qualquer item não verificado; não confunda confirmação no Mac com sincronização no iCloud.
+Depois de criar, editar, mover ou apagar, confira a saída do comando: a nota relida, `pasta confere: sim` ou `nota apagada: sim`. Confirme conteúdo, título e pasta; em dúvida, releia com `<skill_dir>/scripts/notes show '<id>'`. Relate qualquer item não verificado; não confunda confirmação no Mac com sincronização no iCloud.

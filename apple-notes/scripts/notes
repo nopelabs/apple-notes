@@ -1,0 +1,41 @@
+#!/bin/bash
+# Entry point of the Notes tool: `notes tree`, `notes create ...` and the other
+# commands that `notes --help` lists.
+#
+# The tool is the Swift program next to this file. It is compiled into ../bin on
+# the first run, and again whenever the source changes; ../bin is not versioned.
+# Exit code 3 means the tool could not be compiled; the others are the tool's.
+
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+source_file="$here/notes.swift"
+binary="$here/../bin/notes"
+
+if [ ! -x "$binary" ] || [ "$source_file" -nt "$binary" ]; then
+    if ! command -v swiftc >/dev/null 2>&1; then
+        echo "notes: swiftc não encontrado. Instale as Command Line Tools: xcode-select --install" >&2
+        exit 3
+    fi
+    # Build beside the target and rename: a run that starts meanwhile never
+    # sees a half-written program. The half-built file goes away however this
+    # script ends, an interruption included.
+    building="$binary.building.$$"
+    trap 'rm -f "$building"' EXIT
+    trap 'exit 3' INT TERM
+    if ! mkdir -p "$here/../bin"; then
+        echo "notes: não consegui criar a pasta do programa compilado ($here/../bin)" >&2
+        exit 3
+    fi
+    if ! swiftc -O -o "$building" "$source_file" >&2; then
+        echo "notes: a compilação falhou" >&2
+        exit 3
+    fi
+    if ! mv -f "$building" "$binary"; then
+        echo "notes: não consegui gravar o programa compilado ($binary)" >&2
+        exit 3
+    fi
+    trap - EXIT INT TERM
+fi
+
+exec "$binary" "$@"

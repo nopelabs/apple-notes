@@ -4,7 +4,9 @@ Crie e organize notas formatadas no Apple Notes usando o Hermes, sem controlar a
 
 ## Antes de começar
 
-Você precisa de macOS, Hermes Agent e Homebrew. A sincronização com outros aparelhos depende da configuração do iCloud.
+Você precisa de macOS, Hermes Agent, Homebrew e das Command Line Tools da Apple (`xcode-select --install`). A sincronização com outros aparelhos depende da configuração do iCloud.
+
+A skill traz uma ferramenta própria, `scripts/notes`, escrita em Swift, que lista as pastas e as notas de uma pasta e cria, lê, edita, move e apaga uma nota por vez. Ela só alcança o Notes e não cria, não renomeia nem apaga pastas. Ela se compila sozinha no primeiro uso; é para isso que servem as Command Line Tools.
 
 ## 1. Instale o memo
 
@@ -47,7 +49,7 @@ Em uma nova conversa, peça ao Hermes:
 
 > Crie uma nota de teste no Apple Notes com o título “Teste apple-notes” e um parágrafo de conteúdo.
 
-Informe uma pasta se quiser; caso contrário, o Hermes procura uma pasta existente adequada. Confira a nota no Mac: o título deve começar com `# `, marca de que ela ainda não foi revisada. Depois do teste, você pode apagá-la.
+Informe uma pasta se quiser; sem pasta indicada, uma nota de teste vai para a pasta padrão `Notes` da conta principal, para não se misturar com a sua organização (as outras notas vão para a pasta existente que melhor combina com o assunto). Confira a nota no Mac: o título deve começar com `# `, marca de que ela ainda não foi revisada. Depois do teste, você pode apagá-la.
 
 ## Se precisar de ajuda
 
@@ -60,6 +62,6 @@ Para voltar à versão local anterior, retire a pasta instalada `apple-notes` de
 
 ## Sobre os arquivos
 
-`SKILL.md` contém as instruções; `scripts/list-tree.applescript` lista contas, pastas e contagens, sem listar títulos ou conteúdo de notas. Nomes de pastas e contagens também podem ser privados.
+`SKILL.md` contém as instruções. `scripts/notes` é a ferramenta: lista contas, pastas e contagens, lista os títulos de uma pasta e cria, lê, edita, move e apaga uma nota por vez (`scripts/notes --help` mostra os comandos); o código está em `scripts/notes.swift`, e o programa compilado fica em `bin/`, dentro da pasta da skill, ignorado pelo Git. Nomes de pastas e contagens também podem ser privados.
 
 O autor usa uma organização inspirada no PARA, com pastas como `___ARQUIVO`, `___ÁREAS`, `___PROJETOS`, `___RECURSOS` e `___REVISAO`. São apenas exemplos; a skill não exige essa estrutura.
